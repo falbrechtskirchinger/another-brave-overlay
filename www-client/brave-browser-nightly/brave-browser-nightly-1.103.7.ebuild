@@ -1,44 +1,54 @@
-# Copyright 2011-2026 Gentoo Authors
+# Copyright 2026 Gentoo Authors
 # Distributed under the terms of the GNU General Public License v2
 
 EAPI=8
 
-CHROMIUM_LANGS="af am ar az bg bn ca cs da de el en-GB en-US es-419 es et fa fi fil fr
+CHROMIUM_LANGS="af am ar az bg bn bs ca cs da de el en-GB en-US es-419 es et fa fi fil fr
 	gu he hi hr hu id it ja ka kk km kn ko lo lt lv mk ml mn mr ms my nb nl pl pt-BR
 	pt-PT ro ru si sk sl sq sr-Latn sr sv sw ta te th tr uk ur uz vi zh-CN zh-TW"
 
-inherit brave chromium-2 desktop eapi9-pipestatus pax-utils unpacker verify-sig xdg
+inherit chromium-2 desktop eapi9-pipestatus unpacker verify-sig xdg
 
-DESCRIPTION="The Brave Web Browser"
-HOMEPAGE="https://brave.com/"
-
-if [[ ${PN} == brave-browser ]]; then
-	MY_PN=${PN}-stable
+if [[ "${PN}" == *-*-* ]]; then
+	BRAVE_FQN="${PN}"
 else
-	MY_PN=${PN}
+	BRAVE_FQN="${PN}-stable"
 fi
+BRAVE_N="${PN/-browser/}"
+BRAVE_CHANNEL="${BRAVE_FQN##*-}"
+BRAVE_HOME="opt/brave.com/${BRAVE_N}"
 
-BASE_URI="https://github.com/brave/brave-browser/releases/download/v${PV}"
+case "${BRAVE_FQN%-[^-]*}" in
+	brave-browser)
+		DESCRIPTION="The Brave Web Browser"
+		HOMEPAGE="https://brave.com/"
+		;;
+	brave-origin)
+		DESCRIPTION="A streamlined version of the Brave Web Browser"
+		HOMEPAGE="https://brave.com/origin/"
+		;;
+	*) die ;;
+esac
+
+BRAVE_BASE_URI="https://github.com/brave/brave-browser/releases/download/v${PV}/${PN}_${PV}"
 for _arch in amd64 arm64; do
 	SRC_URI+="
 		${_arch}? (
-			${BASE_URI}/${PN}_${PV}_${_arch}.deb
+			${BRAVE_BASE_URI}_${_arch}.deb
 			verify-sig? (
-				${BASE_URI}/${PN}_${PV}_${_arch}.deb.sha256
-				${BASE_URI}/${PN}_${PV}_${_arch}.deb.sha256.asc
+				${BRAVE_BASE_URI}_${_arch}.deb.sha256
+				${BRAVE_BASE_URI}_${_arch}.deb.sha256.asc
 			)
 		)
 	"
 done
 unset _arch
-S=${WORKDIR}
+S="${WORKDIR}"
 
 LICENSE="MPL-2.0"
 SLOT="0"
 KEYWORDS="-* ~amd64 ~arm64"
-
-IUSE="qt6 selinux"
-
+IUSE="qt6"
 RESTRICT="bindist mirror strip"
 
 RDEPEND="
@@ -47,65 +57,97 @@ RDEPEND="
 	dev-libs/expat
 	dev-libs/glib:2
 	dev-libs/nspr
-	>=dev-libs/nss-3.26
+	dev-libs/nss
 	media-fonts/liberation-fonts
 	media-libs/alsa-lib
 	media-libs/mesa[gbm(+)]
 	net-misc/curl
 	net-print/cups
 	sys-apps/dbus
-	sys-libs/glibc
-	sys-libs/libcap
 	x11-libs/cairo
-	x11-libs/gdk-pixbuf:2
-	|| (
-		x11-libs/gtk+:3[X]
-		gui-libs/gtk:4[X]
-	)
 	x11-libs/libdrm
-	>=x11-libs/libX11-1.5.0
+	x11-libs/libX11
+	x11-libs/libxcb
 	x11-libs/libXcomposite
 	x11-libs/libXdamage
 	x11-libs/libXext
 	x11-libs/libXfixes
-	x11-libs/libXrandr
-	x11-libs/libxcb
 	x11-libs/libxkbcommon
-	x11-libs/libxshmfence
+	x11-libs/libXrandr
 	x11-libs/pango
 	x11-misc/xdg-utils
+	|| (
+		gui-libs/gtk:4
+		x11-libs/gtk+:3
+	)
 	qt6? ( dev-qt/qtbase:6[gui,widgets] )
-	selinux? ( sec-policy/selinux-chromium )
 "
 
-if [[ ${PN} == brave-browser ]]; then
-	BDEPEND="verify-sig? ( >=sec-keys/openpgp-keys-brave-browser-release-20250709 )"
-	VERIFY_SIG_OPENPGP_KEY_PATH=/usr/share/openpgp-keys/brave-browser-release.asc
-else
-	BDEPEND="verify-sig? ( >=sec-keys/openpgp-keys-brave-browser-pre-release-20250709 )"
-	VERIFY_SIG_OPENPGP_KEY_PATH=/usr/share/openpgp-keys/brave-browser-pre-release.asc
-fi
+case ${BRAVE_CHANNEL} in
+	stable)
+		BDEPEND="verify-sig? ( >=sec-keys/openpgp-keys-brave-browser-release-20250709 )"
+		VERIFY_SIG_OPENPGP_KEY_PATH=/usr/share/openpgp-keys/brave-browser-release.asc
+		;;
+	*)
+		BDEPEND="verify-sig? ( >=sec-keys/openpgp-keys-brave-browser-pre-release-20250709 )"
+		VERIFY_SIG_OPENPGP_KEY_PATH=/usr/share/openpgp-keys/brave-browser-pre-release.asc
+		;;
+esac
 
 QA_PREBUILT="*"
-QA_DESKTOP_FILE="usr/share/applications/brave-browser.*\\.desktop"
-BRAVE_HOME="opt/brave.com/brave${PN#brave-browser}"
 
-pkg_pretend() {
-	# Protect against people using autounmask overzealously
-	use amd64 || die "brave only works on amd64"
+# Removes language directories containing messages.json files from the current
+# directory for languages that the user has not selected via the L10N variable.
+# Also performs QA checks to ensure CHROMIUM_LANGS has been set correctly.
+# Based on chromium_remove_language_paks from chromium-2.eclass
+_brave_remove_language_dirs() {
+	local lang dir
+
+	# Look for missing language directories.
+	for lang in ${CHROMIUM_LANGS}; do
+		dir=${lang//-/_}
+		if [[ ! -d ${dir} ]]; then
+			eqawarn "QA Notice: L10N warning: no locale folder for ${lang} (${dir}/ not found)"
+		elif [[ ! -f ${dir}/messages.json ]]; then
+			eqawarn "QA Notice: L10N warning: no messages.json for ${lang}"
+		fi
+	done
+
+	# Look for extra locale directories.
+	# Remove locale directories the user does not want.
+	for dir in */; do
+		dir=${dir%/}
+		lang=${dir//_/-}
+
+		if [[ ${lang} == en-US ]]; then
+			continue
+		fi
+
+		if ! has ${lang} ${CHROMIUM_LANGS}; then
+			eqawarn "QA Notice: L10N warning: no ${lang} in LANGS"
+			continue
+		fi
+
+		if ! use l10n_${lang}; then
+			rm "${dir}/messages.json" || die
+			rmdir "${dir}/" || die
+		fi
+	done
 }
 
-pkg_setup() {
-	chromium_suid_sandbox_check_kernel_config
+pkg_nofetch() {
+	eerror "${P} is currently signed with an intermediate key."
+	eerror "Wait a few hours, re-sync the overlay, and retry."
+	eerror "To install immediately, drop the 'verify-sig' USE flag."
 }
 
 src_unpack() {
 	if use verify-sig; then
 		local deb_file="${PN}_${PV}_${ARCH}.deb"
 		pushd "${DISTDIR}" > /dev/null || die
-		verify-sig_verify_detached "${deb_file}.sha256"{,.asc}
-		{ cat "${deb_file}.sha256"; echo; } | \
-			verify-sig_verify_unsigned_checksums - sha256 "${deb_file}"
+		verify-sig_verify_detached ${deb_file}.sha256{,.asc}
+		{ cat ${deb_file}.sha256; echo; } | \
+			verify-sig_verify_unsigned_checksums - sha256 ${deb_file}
 		pipestatus || die
 		popd > /dev/null || die
 	fi
@@ -113,58 +155,59 @@ src_unpack() {
 	unpacker
 }
 
-src_install() {
-	dodir /
-	cd "${ED}" || die
-	mv "${S}"/* . || die
+src_prepare() {
+	# docs & man pages
+	mv usr/share/doc/{${PN},${PF}}/ || die
+	gunzip usr/share/doc/${PF}/changelog.gz || die
+	gunzip usr/share/man/man1/${BRAVE_FQN}.1.gz || die
 
-	mv usr/share/doc/${PN} usr/share/doc/${PF} || die
-	if [[ -d usr/share/doc/${MY_PN} ]]; then
-		rmdir usr/share/doc/${MY_PN} || die
+	if [[ -d usr/share/doc/${BRAVE_FQN} ]]; then
+		rmdir usr/share/doc/${BRAVE_FQN} || die
 	fi
 
-	# Since M141 Chromium comes with its own bundled cron
-	# scripts which invoke `apt` directly. Useless on Gentoo!
-	rm -r etc/cron.daily || die "Failed to remove cron scripts"
-	rm -r "${BRAVE_HOME}"/cron || die "Failed to remove cron scripts"
-
-	gzip -d usr/share/doc/${PF}/changelog.gz || die
-	gzip -d usr/share/man/man1/${MY_PN}.1.gz || die
-	if [[ -L usr/share/man/man1/brave-browser.1.gz ]]; then
-		rm usr/share/man/man1/brave-browser.1.gz || die
-		dosym ${MY_PN}.1 usr/share/man/man1/brave-browser.1
+	if [[ -L usr/share/man/man1/${PN}.1.gz ]]; then
+		rm usr/share/man/man1/${PN}.1.gz || die
+		dosym ${BRAVE_PQN}.1 usr/share/man/man1/${BRAVE_PN}.1
 	fi
 
+	# appdata is deprecated
 	mv usr/share/{appdata,metainfo}/ || die
 
-	pushd "${BRAVE_HOME}/locales" > /dev/null || die
+	# remove update cron job (for Debian)
+	rm etc/cron.daily/${PN} ${BRAVE_HOME}/cron/${PN} || die
+	rmdir etc/{cron.daily/,} ${BRAVE_HOME}/cron/ || die
+
+	# localization
+	pushd ${BRAVE_HOME}/locales > /dev/null || die
 	chromium_remove_language_paks
 	popd > /dev/null || die
 
-	pushd "${BRAVE_HOME}/resources/brave_extension/_locales" > /dev/null || die
-	brave_remove_language_dirs
+	pushd ${BRAVE_HOME}/resources/brave_extension/_locales > /dev/null || die
+	_brave_remove_language_dirs
 	popd > /dev/null || die
 
-	rm "${BRAVE_HOME}/libqt5_shim.so" || die
+	# Qt
+	rm ${BRAVE_HOME}/libqt5_shim.so || die
+
 	if ! use qt6; then
-		rm "${BRAVE_HOME}/libqt6_shim.so" || die
+		rm ${BRAVE_HOME}/libqt6_shim.so || die
 	fi
 
-	local suffix=${PN#*browser}
-	suffix=${suffix//-/_}
-
-	local size icon_installed=0
-	for size in 16 24 32 48 64 128 256 ; do
-		[[ -f "${BRAVE_HOME}/product_logo_${size}${suffix}.png" ]] && \
-			newicon -s ${size} "${BRAVE_HOME}/product_logo_${size}${suffix}.png" ${PN}.png && \
-			icon_installed=1
-	done
-	[[ ${icon_installed} -eq 0 ]] && die "No program icons could be installed."
-
-	pax-mark m "${BRAVE_HOME}/brave"
+	# user patches
+	eapply_user
 }
 
-pkg_postinst() {
-	[[ ${ARCH} == "arm64" ]] && \
-		ewarn "Note: arm64 support is experimental for this package and is not currently tested in CI."
+src_install() {
+	mv */ "${D}" || die
+	dosym ../../${BRAVE_HOME}/${PN} /usr/bin/${BRAVE_FQN}
+	fperms 4711 /${BRAVE_HOME}/chrome-sandbox
+
+	# app icons
+	local logo size
+	for logo in "${ED}"/${BRAVE_HOME}/product_logo_*.png; do
+		size=${logo##*/product_logo_}
+		size=${size%%[!0-9]*}
+		newicon -s "${size}" "${logo}" ${PN}.png || die
+		echo
+	done
 }
