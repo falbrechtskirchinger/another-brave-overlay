@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
   "label": "brave-origin-nightly",
-  "message": "OK",
-  "color": "brightgreen"
+  "message": "failing",
+  "color": "red"
 }
