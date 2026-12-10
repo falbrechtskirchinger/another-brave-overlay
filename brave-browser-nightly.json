@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
   "label": "brave-browser-nightly",
-  "message": "OK",
-  "color": "brightgreen"
+  "message": "failing",
+  "color": "red"
 }
