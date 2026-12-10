@@ -170,9 +170,6 @@ src_prepare() {
 		dosym ${BRAVE_PQN}.1 usr/share/man/man1/${BRAVE_PN}.1
 	fi
 
-	# appdata is deprecated
-	mv usr/share/{appdata,metainfo}/ || die
-
 	# remove update cron job (for Debian)
 	rm etc/cron.daily/${PN} ${BRAVE_HOME}/cron/${PN} || die
 	rmdir etc/{cron.daily/,} ${BRAVE_HOME}/cron/ || die
