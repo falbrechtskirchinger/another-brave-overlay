@@ -135,12 +135,6 @@ _brave_remove_language_dirs() {
 	done
 }
 
-pkg_nofetch() {
-	eerror "${P} is currently signed with an intermediate key."
-	eerror "Wait a few hours, re-sync the overlay, and retry."
-	eerror "To install immediately, drop the 'verify-sig' USE flag."
-}
-
 src_unpack() {
 	if use verify-sig; then
 		local deb_file="${PN}_${PV}_${ARCH}.deb"
