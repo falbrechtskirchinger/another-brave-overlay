@@ -135,12 +135,6 @@ _brave_remove_language_dirs() {
 	done
 }
 
-pkg_nofetch() {
-	eerror "${P} is currently signed with an intermediate key."
-	eerror "Wait a few hours, re-sync the overlay, and retry."
-	eerror "To install immediately, drop the 'verify-sig' USE flag."
-}
-
 src_unpack() {
 	if use verify-sig; then
 		local deb_file="${PN}_${PV}_${ARCH}.deb"
@@ -169,9 +163,6 @@ src_prepare() {
 		rm usr/share/man/man1/${PN}.1.gz || die
 		dosym ${BRAVE_PQN}.1 usr/share/man/man1/${BRAVE_PN}.1
 	fi
-
-	# appdata is deprecated
-	mv usr/share/{appdata,metainfo}/ || die
 
 	# remove update cron job (for Debian)
 	rm etc/cron.daily/${PN} ${BRAVE_HOME}/cron/${PN} || die
